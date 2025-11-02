@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ro" class="h-full bg-gray-900">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Căutare Cărți Memgraph</title>
+    <!-- 1. Încarcă TailwindCSS pentru stil -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 2. Încarcă React și Babel -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                },
+            },
+        }
+    </script>
+</head>
+<body class="h-full flex items-center justify-center bg-gray-900 text-white font-sans">
+
+<!-- 3. Acesta este "container-ul" unde React va randa aplicația -->
+<div id="root" class="w-full max-w-2xl"></div>
+
+<!-- 4. Scriptul tău React (scris în JSX, de aceea avem nevoie de Babel) -->
+<script type="text/babel">
+    // Definim adresele URL ale API-ului nostru Java (Backend)
+    const API_BASE_URL = "http://localhost:8080/api";
+    const API_BOOK_DETAIL_URL = `${API_BASE_URL}/carte/`;
+    const API_BOOK_LIST_URL = `${API_BASE_URL}/carti`;
+
+    // Componenta React pentru un rând din tabel (ex: "Autor", "Frank Herbert")
+    function DetailRow({ label, value }) {
+        // Nu afișa rândul dacă valoarea este 'N/A' (null sau goală)
+        if (!value) {
+            return null;
+        }
+        return (
+            <div className="flex justify-between py-3 border-b border-gray-700">
+                <dt className="text-sm font-medium text-gray-400">{label}</dt>
+                <dd className="text-sm text-gray-100 text-right">{value}</dd>
+            </div>
+        );
+    }
+
+    // Componenta principală a aplicației
+    function App() {
+        // State (memoria componentei)
+        const [searchTerm, setSearchTerm] = React.useState(""); // Câmpul de text
+        const [bookList, setBookList] = React.useState([]); // Lista de cărți pentru dropdown
+        const [bookDetails, setBookDetails] = React.useState(null); // Detaliile cărții găsite
+        const [isLoading, setIsLoading] = React.useState(false); // Arată un indicator de încărcare?
+        const [error, setError] = React.useState(null); // Mesajul de eroare
+
+        // --- NOU: Hook-ul useEffect pentru a încărca lista de cărți ---
+        // Acesta rulează o singură dată, la încărcarea componentei
+        React.useEffect(() => {
+            fetch(API_BOOK_LIST_URL)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error("Eroare la încărcarea listei de cărți");
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    setBookList(data); // Salvăm lista de titluri în state
+                })
+                .catch(err => {
+                    console.error(err.message); // Afișăm o eroare în consolă
+                });
+        }, []); // [] înseamnă că rulează doar o dată
+
+        // --- MODIFICAT: Funcția primește acum termenul de căutare ca parametru ---
+        const handleSearch = (termToSearch) => {
+            // Verificăm parametrul, nu starea
+            if (!termToSearch) {
+                setError("Te rog introdu un titlu de carte.");
+                setBookDetails(null);
+                return;
+            }
+
+            setIsLoading(true); // Începe încărcarea
+            setError(null);
+            setBookDetails(null);
+
+            // Apelăm API-ul Java folosind fetch() cu parametrul
+            fetch(API_BOOK_DETAIL_URL + termToSearch)
+                .then(response => {
+                    if (!response.ok) {
+                        // Dacă serverul returnează 404 (negăsit) sau 500 (eroare)
+                        if (response.status === 404) {
+                            // Folosim parametrul în mesajul de eroare
+                            throw new Error(`Cartea "${termToSearch}" nu a fost găsită.`);
+                        } else {
+                            throw new Error("Eroare la conectarea cu serverul Java.");
+                        }
+                    }
+                    return response.json(); // Convertim răspunsul în JSON
+                })
+                .then(data => {
+                    // Am primit datele!
+                    setIsLoading(false);
+                    setBookDetails(data); // Salvăm datele în state
+                })
+                .catch(err => {
+                    // A apărut o eroare
+                    setIsLoading(false);
+                    setError(err.message); // Salvăm eroarea
+                });
+        };
+
+        // Funcția care este apelată la apăsarea tastei Enter
+        const handleKeyPress = (e) => {
+            if (e.key === 'Enter') {
+                // --- MODIFICAT: Trimitem starea curentă (care e actualizată) ---
+                handleSearch(searchTerm);
+            }
+        };
+
+        // Funcție care setează searchTerm și caută când se selectează din listă
+        const handleInput = (e) => {
+            const value = e.target.value;
+            setSearchTerm(value); // Actualizăm starea
+
+            // Verificăm dacă valoarea selectată este una validă din lista noastră
+            if (bookList.includes(value)) {
+                // Dacă da, pornim căutarea imediat
+                // --- MODIFICAT: Trimitem "value" direct, care e mereu corect ---
+                setTimeout(() => handleSearch(value), 0);
+            } else {
+                // Dacă utilizatorul doar tastează, ștergem detaliile vechi
+                setBookDetails(null);
+                setError(null);
+            }
+        };
+
+        // JSX (HTML-ul) pe care îl randează componenta
+        return (
+            <div className="bg-gray-800 shadow-2xl rounded-lg overflow-hidden p-8 space-y-6 max-w-2xl w-full mx-auto">
+                <h1 className="text-3xl font-bold text-center text-indigo-400">Căutare Cărți Memgraph</h1>
+
+                {/* Secțiunea de Căutare */}
+                <div className="flex space-x-3">
+
+                    <input
+                        type="text"
+                        list="book-list" // Conectează input-ul la datalist
+                        value={searchTerm}
+                        onInput={handleInput}
+                        onKeyPress={handleKeyPress}
+                        placeholder="Alege sau scrie titlul cărții..."
+                        className="flex-grow p-3 bg-gray-700 border border-gray-600 rounded-md text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+
+                    <datalist id="book-list">
+                        {bookList.map(title => (
+                            <option key={title} value={title} />
+                        ))}
+                    </datalist>
+
+                    <button
+                            // --- MODIFICAT: Trimitem starea curentă la click ---
+                        onClick={() => handleSearch(searchTerm)}
+                        disabled={isLoading}
+                        className={`px-6 py-3 font-semibold rounded-md transition-all
+                                ${isLoading
+                            ? 'bg-gray-600 cursor-not-allowed'
+                            : 'bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-50'
+                        }`}
+                    >
+                        {isLoading ? 'Se caută...' : 'Caută'}
+                    </button>
+                </div>
+
+                {/* Secțiunea de Rezultate */}
+                <div className="pt-4">
+                    {/* Afișăm eroarea, dacă există */}
+                    {error && (
+                        <div className="bg-red-900 border border-red-700 text-red-100 px-4 py-3 rounded-md text-center">
+                            {error}
+                        </div>
+                    )}
+
+                    {/* Afișăm detaliile cărții, dacă există */}
+                    {bookDetails && (
+                        <div className="bg-gray-800 rounded-lg border border-gray-700 shadow-inner mt-4">
+                            <div className="px-6 py-5">
+                                <h2 className="text-2xl font-semibold text-center">{bookDetails.titlu}</h2>
+                            </div>
+                            <dl className="border-t border-gray-700 px-6 py-4">
+                                <DetailRow label="Autor" value={bookDetails.autor} />
+                                <DetailRow label="Gen(uri)" value={bookDetails.genuri} />
+                                <DetailRow label="Editură" value={bookDetails.editura} />
+                                <DetailRow label="An Apariție" value={bookDetails.an} />
+                                <DetailRow label="Nr. Pagini" value={bookDetails.pagini} />
+                            </dl>
+                        </div>
+                    )}
+                </div>
+            </div>
+        );
+    }
+
+    // 5. Spunem lui React să "randeze" (deseneze) componenta App în div-ul #root
+    const container = document.getElementById('root');
+    const root = ReactDOM.createRoot(container);
+    root.render(<App />);
+</script>
+
+</body>
+</html>
+
